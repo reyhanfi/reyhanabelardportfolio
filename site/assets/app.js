@@ -415,6 +415,13 @@ function work() {
   const order = [...SPEC, ...EXP], k0 = order.indexOf(cs), nx = order[(k0 + 1) % order.length];
   const nextHref = `work.html?p=${nx.slug}`, nextTitle = nx.title;
   document.title = `${title} — Reyhan Abelard`;
+  const desc = intro || `${title} — ${kicker} by Reyhan Abelard.`;
+  const setMeta = (sel, val) => { const m = $(sel); if (m && val) m.setAttribute('content', val); };
+  setMeta('meta[name="description"]', desc);
+  setMeta('meta[property="og:title"]', `${title} — Reyhan Abelard`);
+  setMeta('meta[property="og:description"]', desc);
+  setMeta('meta[name="twitter:title"]', `${title} — Reyhan Abelard`);
+  setMeta('meta[name="twitter:description"]', desc);
   const all = chapters.flatMap(c => c.items.filter(isImg));          // viewer list (images)
   const allM = chapters.flatMap(c => c.items);                       // every media item
   const playVid = it => filmModal({ src: it.v, poster: it.p, title: `${title} — ${it.l || ''}` });
