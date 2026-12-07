@@ -1,0 +1,37 @@
+REYHAN ABELARD — PORTFOLIO (versi lokal)
+=========================================
+
+Cara buka
+---------
+Klik dua kali index.html. Situs ini berjalan langsung dari file tanpa server.
+Font (Inter Tight, Instrument Serif, JetBrains Mono) diambil dari Google Fonts,
+jadi tampilannya paling pas kalau sedang online. Kalau offline, browser memakai
+font cadangan.
+
+Isi folder
+----------
+index.html        Halaman utama: hero, intro, Niche (Sports / Concert / Event /
+                  Portrait), film "In Motion", Experience, kontak.
+work.html         Halaman katalog. Contoh alamat:
+                    work.html?p=pionir | porsenigama | gamaband | farmasi
+                    work.html?n=sports | concert | event | portrait
+assets/data.js    Semua data foto, project, chapter, dan kurasi (dibuat otomatis).
+assets/app.js     Animasi, smooth scroll, viewer, layout rasio.
+assets/style.css  Desain.
+media/            Foto web (WebP 600 / 1200 / 2200 px) hasil kurasi.
+video/            Film Farmasi Cup (film.mp4) dan 6 loop pendek.
+
+Kontrol di katalog
+------------------
+Strip : scroll, drag, atau tombol panah kiri/kanan untuk geser horizontal.
+Grid  : semua foto dalam baris rata tinggi, tanpa crop.
+Klik foto untuk membuka viewer: panah kiri/kanan untuk pindah, Esc untuk keluar.
+Di HP: geser (swipe).
+
+Catatan
+-------
+- Hanya JPG export milik Rey yang dipakai. File RAW, CKL-*, RAFI-* dan
+  MUJAMUJU-* tidak dipakai.
+- TED tidak masuk karena di folder hanya ada file RAW (.ARW).
+  Kalau sudah di-export ke JPG, fotonya bisa ditambahkan ke kategori Event.
+- Folder _build/ berisi file kerja (thumbnail, daftar kurasi) dan boleh dihapus.
