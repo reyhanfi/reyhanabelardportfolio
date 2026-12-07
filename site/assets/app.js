@@ -38,17 +38,16 @@ const src = (n, s = 1200) => `media/${n}-${s}.webp`;
 function vph(poster, cls = '') { const d = el('div', 'ph ok ' + cls); const i = new Image(); i.src = poster; i.alt = ''; i.draggable = false; i.className = 'ok'; d.appendChild(i); return d; }
 const thumb = (it, o) => isImg(it) ? ph(it, o) : vph(it.p);
 
-/* ---------- smooth scroll (lenis-like) ---------- */
+/* ---------- smooth scroll (frame-rate independent, unified with frame loop) ---------- */
+const frame = [];
+let lastY = -1, lastW = 0, lastNow = performance.now();
 const S = {
   y: scrollY, t: scrollY, on: false, locked: false, subs: [],
-  max() { return document.documentElement.scrollHeight - innerHeight },
-  to(y, inst) { this.t = clamp(y, 0, this.max()); if (inst || RM) { this.y = this.t; scrollTo(0, this.t); } else this.run(); },
-  run() { if (!this.on) { this.on = true; requestAnimationFrame(this.tick); } },
-  tick: () => {
-    S.y = lerp(S.y, S.t, 0.085);
-    if (Math.abs(S.t - S.y) < 0.4) { S.y = S.t; S.on = false; }
-    scrollTo(0, S.y);
-    if (S.on) requestAnimationFrame(S.tick);
+  max() { return Math.max(0, document.documentElement.scrollHeight - innerHeight); },
+  to(y, inst) {
+    this.t = clamp(y, 0, this.max());
+    if (inst || RM) { this.y = this.t; this.on = false; scrollTo(0, this.t); forceFrame(); }
+    else { this.on = true; }
   }
 };
 if (!TOUCH && !RM) {
@@ -57,28 +56,44 @@ if (!TOUCH && !RM) {
     let t = e.target; // allow inner horizontal scrollers
     while (t && t !== document.body) { if (t.dataset && t.dataset.native != null) return; t = t.parentNode; }
     e.preventDefault();
-    const raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY, dy = e.deltaMode === 1 ? raw * 36 : raw;
-    S.t = clamp(S.t + dy, 0, S.max()); S.run();
+    const raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    const dy = e.deltaMode === 1 ? raw * 38 : e.deltaMode === 2 ? raw * innerHeight * 0.85 : raw;
+    if (!S.on) S.y = S.t = scrollY;
+    S.t = clamp(S.t + dy, 0, S.max());
+    S.on = true;
   }, { passive: false });
   addEventListener('scroll', () => { if (!S.on) { S.y = S.t = scrollY; } }, { passive: true });
 }
-addEventListener('resize', () => { S.t = S.y = scrollY; });
+addEventListener('resize', () => { S.t = S.y = clamp(scrollY, 0, S.max()); forceFrame(); });
 
 /* nav hides on scroll down, returns on scroll up */
 let navY = 0;
-addEventListener('scroll', () => {
-  const y = scrollY, nav = document.querySelector('.nav'); if (!nav) return;
-  const hide = y > navY && y > 160; nav.classList.toggle('hide', hide); document.body.classList.toggle('nav-hidden', hide); navY = y;
-}, { passive: true });
+function updateNav(y) {
+  const nav = document.querySelector('.nav'); if (!nav) return;
+  const hide = y > navY + 2 && y > 160;
+  const show = y < navY - 2 || y <= 160;
+  if (hide || show) { nav.classList.toggle('hide', hide); document.body.classList.toggle('nav-hidden', hide); }
+  navY = y;
+}
 
-/* frame loop for scroll-linked effects */
-const frame = [];
-let lastY = -1, lastW = 0;
-(function loop() {
-  const y = scrollY, vh = innerHeight;
-  if (y !== lastY || innerWidth !== lastW) { frame.forEach(f => f(y, vh)); lastY = y; lastW = innerWidth; }
+/* unified frame loop: smooth scroll + scroll-linked effects in 1 synced pass */
+(function loop(now) {
+  const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
+  lastNow = now;
+  if (S.on) {
+    const k = 1 - Math.exp(-11.5 * dt);
+    S.y += (S.t - S.y) * k;
+    if (Math.abs(S.t - S.y) < 0.25) { S.y = S.t; S.on = false; }
+    scrollTo(0, S.y);
+  }
+  const y = S.on ? S.y : scrollY, vh = innerHeight;
+  if (y !== lastY || innerWidth !== lastW) {
+    updateNav(y);
+    frame.forEach(f => f(y, vh));
+    lastY = y; lastW = innerWidth;
+  }
   requestAnimationFrame(loop);
-})();
+})(lastNow);
 const forceFrame = () => { lastY = -1; };
 
 /* ---------- reveal observer ---------- */
@@ -349,42 +364,59 @@ function home() {
     }
   });
 
-  // ---- loader: prints pile up, the last one opens into the hero
+  // ---- loader: plays only on first visit in session; skipped when returning from gallery / hash
   const L = $('.loader'), st = $('.loader .stack'), cnt = $('.loader .count'), fi = $('.loader .fi'), fc = $('.loader .fc');
-  const seq = [...H.slice(1), H[0]];
-  $('.loader .who .mute:last-child').textContent = ` / ${pad2(seq.length)}`;
-  const nodes = seq.map((it, k) => {
-    const last = k === seq.length - 1;
-    const d = isImg(it) ? ph(it, { sizes: last ? '100vw' : '300px', eager: true, ar: false }) : vph(it.p || '');
-    const r = last ? 0 : (Math.random() * 2 - 1) * 7, x = last ? 0 : (Math.random() * 2 - 1) * 9, y = last ? 0 : (Math.random() * 2 - 1) * 7;
-    d.style.setProperty('--r', r.toFixed(2) + 'deg'); d.style.setProperty('--x', x.toFixed(1) + '%'); d.style.setProperty('--y', y.toFixed(1) + '%');
-    d.style.zIndex = k + 1; st.appendChild(d); return d;
-  });
-  const lastImg = $('img', nodes[nodes.length - 1]);
-  let ready = false; const done = () => ready = true;
-  if (!lastImg || (lastImg.complete && lastImg.naturalWidth)) done(); else { lastImg.addEventListener('load', done, { once: true }); lastImg.addEventListener('error', done, { once: true }); }
-  const step = RM ? 0 : 120, minT = step * seq.length;
-  let c = 0, shown = -1, t0 = performance.now();
-  function show(k) {
-    nodes.forEach((x, j) => { x.classList.toggle('on', j <= k); x.classList.toggle('old', j < k - 1); });
-    fi.textContent = pad2(k + 1); fc.textContent = heroCap(seq[k]);
+  let introSeen = false;
+  try { introSeen = !!sessionStorage.getItem('ra_intro_seen'); } catch (e) {}
+  if (introSeen || location.hash) {
+    if (L) L.remove();
+    try { sessionStorage.setItem('ra_intro_seen', '1'); } catch (e) {}
+    $('.hero').classList.add('in');
+    go(0);
+    curtainUp();
+    if (location.hash && location.hash.length > 1) {
+      requestAnimationFrame(() => {
+        const target = $(location.hash);
+        if (target) S.to(target.getBoundingClientRect().top + scrollY, true);
+      });
+    }
+  } else {
+    try { sessionStorage.setItem('ra_intro_seen', '1'); } catch (e) {}
+    const seq = [...H.slice(1), H[0]];
+    $('.loader .who .mute:last-child').textContent = ` / ${pad2(seq.length)}`;
+    const nodes = seq.map((it, k) => {
+      const last = k === seq.length - 1;
+      const d = isImg(it) ? ph(it, { sizes: last ? '100vw' : '300px', eager: true, ar: false }) : vph(it.p || '');
+      const r = last ? 0 : (Math.random() * 2 - 1) * 7, x = last ? 0 : (Math.random() * 2 - 1) * 9, y = last ? 0 : (Math.random() * 2 - 1) * 7;
+      d.style.setProperty('--r', r.toFixed(2) + 'deg'); d.style.setProperty('--x', x.toFixed(1) + '%'); d.style.setProperty('--y', y.toFixed(1) + '%');
+      d.style.zIndex = k + 1; st.appendChild(d); return d;
+    });
+    const lastImg = $('img', nodes[nodes.length - 1]);
+    let ready = false; const done = () => ready = true;
+    if (!lastImg || (lastImg.complete && lastImg.naturalWidth)) done(); else { lastImg.addEventListener('load', done, { once: true }); lastImg.addEventListener('error', done, { once: true }); }
+    const step = RM ? 0 : 120, minT = step * seq.length;
+    let c = 0, shown = -1, t0 = performance.now();
+    function show(k) {
+      nodes.forEach((x, j) => { x.classList.toggle('on', j <= k); x.classList.toggle('old', j < k - 1); });
+      fi.textContent = pad2(k + 1); fc.textContent = heroCap(seq[k]);
+    }
+    function open() {
+      L.classList.add('opening');
+      const top = nodes[nodes.length - 1], r = st.getBoundingClientRect();
+      const sc = Math.max(innerWidth / r.width, innerHeight / r.height) * 1.002;
+      top.style.transform = `translate(0,0) rotate(0deg) scale(${sc})`;
+      setTimeout(() => { $('.hero').classList.add('in'); go(0); L.classList.add('out'); }, RM ? 0 : 900);
+      setTimeout(() => L.remove(), RM ? 50 : 1500);
+    }
+    (function tick(now) {
+      const e = Math.max(0, now - t0), k = Math.min(seq.length - 1, Math.floor(e / (step || 1)));
+      if (k !== shown && !RM) { shown = k; show(k); }
+      c = lerp(c, Math.min(100, (e / minT) * 100), .25); cnt.textContent = pad3(Math.round(c));
+      if (e > minT + 260 && (ready || e > 2600)) { cnt.textContent = '100'; if (RM) show(seq.length - 1); open(); return; }
+      requestAnimationFrame(tick);
+    })(t0);
+    curtain.style.display = 'none'; curtain.classList.add('up'); setTimeout(() => curtain.style.display = '', 2000);
   }
-  function open() {
-    L.classList.add('opening');
-    const top = nodes[nodes.length - 1], r = st.getBoundingClientRect();
-    const sc = Math.max(innerWidth / r.width, innerHeight / r.height) * 1.002;
-    top.style.transform = `translate(0,0) rotate(0deg) scale(${sc})`;
-    setTimeout(() => { $('.hero').classList.add('in'); go(0); L.classList.add('out'); }, RM ? 0 : 900);
-    setTimeout(() => L.remove(), RM ? 50 : 1500);
-  }
-  (function tick(now) {
-    const e = Math.max(0, now - t0), k = Math.min(seq.length - 1, Math.floor(e / (step || 1)));
-    if (k !== shown && !RM) { shown = k; show(k); }
-    c = lerp(c, Math.min(100, (e / minT) * 100), .25); cnt.textContent = pad3(Math.round(c));
-    if (e > minT + 260 && (ready || e > 2600)) { cnt.textContent = '100'; if (RM) show(seq.length - 1); open(); return; }
-    requestAnimationFrame(tick);
-  })(t0);
-  curtain.style.display = 'none'; curtain.classList.add('up'); setTimeout(() => curtain.style.display = '', 2000);
 
   // ---- specialty index
   const nl = $('#spec-list');
@@ -407,6 +439,7 @@ function home() {
    WORK / CATALOG
    ========================================================= */
 function work() {
+  try { sessionStorage.setItem('ra_intro_seen', '1'); } catch (e) {}
   const q = new URLSearchParams(location.search);
   const cs = caseBySlug[q.get('p')] || caseBySlug[q.get('n')] || D.cases[0];
   const title = cs.title, spec = cs.type === 'specialty';
