@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600"><path fill="#eee2ca" d="M0 0h960v600H0z"/>
+<defs><linearGradient id="d" x2="0" y2="1"><stop stop-color="#ffac59"/><stop offset="1" stop-color="#cc4021"/></linearGradient></defs>
+<circle cx="482" cy="324" r="219" fill="url(#d)"/>
+<path fill="#b14123" d="M0 404Q280 286 523 424T960 403V600H0Z"/><path fill="#592729" d="M0 435Q228 519 502 409T960 358V600H0Z"/>
+<path fill="#211820" d="M0 416Q180 352 419 476T960 458V600H0Z"/>
+<g fill="#241a18" font-family="Georgia,serif" font-size="158" text-anchor="middle" letter-spacing="-7"><text x="480" y="294">Cinema</text></g>
+<text fill="#eee2ca" x="480" y="545" text-anchor="middle" font-family="Arial" font-size="18" letter-spacing="9">REYHAN ABELARD</text>
+</svg>

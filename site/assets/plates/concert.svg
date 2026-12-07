@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600"><path fill="#170e1c" d="M0 0h960v600H0z"/>
+<defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="#fff7bc"/><stop offset="1" stop-color="#f73d8b" stop-opacity="0"/></linearGradient></defs><path fill="url(#s)" d="M150 70l-200 520h300Z" opacity=".7"/>
+<path fill="url(#s)" d="M282 70l-200 520h300Z" opacity=".7"/>
+<path fill="url(#s)" d="M414 70l-200 520h300Z" opacity=".7"/>
+<path fill="url(#s)" d="M546 70l-200 520h300Z" opacity=".7"/>
+<path fill="url(#s)" d="M678 70l-200 520h300Z" opacity=".7"/>
+<path fill="url(#s)" d="M810 70l-200 520h300Z" opacity=".7"/>
+</svg>

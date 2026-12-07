@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Portfolio Studio — Reyhan Abelard CMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-title">Reyhan Abelard</div>
+        <div class="brand-sub mono">PORTFOLIO STUDIO · CMS LOKAL</div>
+      </div>
+
+      <nav class="nav" id="nav">
+        <button class="nav-btn active" data-view="hero">
+          <span class="nav-label">Hero &amp; Preloader</span>
+          <span class="badge mono" id="badge-hero">0</span>
+        </button>
+        <button class="nav-btn" data-view="specialty">
+          <span class="nav-label">(A) Specialty</span>
+          <span class="badge mono" id="badge-spec">0</span>
+        </button>
+        <button class="nav-btn" data-view="experience">
+          <span class="nav-label">(B) Experience</span>
+          <span class="badge mono" id="badge-exp">0</span>
+        </button>
+        <button class="nav-btn" data-view="media">
+          <span class="nav-label">Media Library</span>
+          <span class="badge mono" id="badge-media">0</span>
+        </button>
+        <button class="nav-btn" data-view="backups">
+          <span class="nav-label">Backup &amp; Restore</span>
+          <span class="badge mono" id="badge-backups">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="save-state" id="save-state">
+          <span class="dot"></span>
+          <span class="text">Semua tersimpan</span>
+        </div>
+        <button class="btn btn-primary btn-full" id="btn-save">Simpan Perubahan <span class="kbd">Ctrl+S</span></button>
+        <a class="btn btn-ghost btn-full" href="/" target="_blank" rel="noopener">Lihat Web (Live) ↗</a>
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <div class="loading">Memuat data portofolio...</div>
+    </main>
+  </div>
+
+  <!-- Modal -->
+  <div class="modal-backdrop" id="modal-backdrop" hidden>
+    <div class="modal" id="modal">
+      <div class="modal-head">
+        <h3 id="modal-title">Modal</h3>
+        <button class="icon-btn" id="modal-close" aria-label="Tutup">✕</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-foot" id="modal-foot"></div>
+    </div>
+  </div>
+
+  <!-- Progress / Toast -->
+  <div class="toast-stack" id="toast-stack"></div>
+  <div class="progress-bar" id="progress-bar" hidden>
+    <div class="progress-text mono" id="progress-text">Memproses...</div>
+    <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+  </div>
+
+  <script src="/admin/exif.js"></script>
+  <script src="/admin/media.js"></script>
+  <script src="/admin/admin.js"></script>
+</body>
+</html>

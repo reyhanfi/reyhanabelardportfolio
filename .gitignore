@@ -1,0 +1,6 @@
+_admin/backups/
+_admin/trash/
+_build/
+*.tar
+.DS_Store
+Thumbs.db
