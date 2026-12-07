@@ -53,8 +53,16 @@ const S = {
 if (!TOUCH && !RM) {
   addEventListener('wheel', e => {
     if (S.locked || e.ctrlKey) return;
-    let t = e.target; // allow inner horizontal scrollers
-    while (t && t !== document.body) { if (t.dataset && t.dataset.native != null) return; t = t.parentNode; }
+    let t = e.target; // allow genuinely scrollable native containers
+    while (t && t !== document.body) {
+      if (t.dataset && t.dataset.native != null) {
+        const horiz = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+        const canX = t.scrollWidth > t.clientWidth + 2;
+        const canY = t.scrollHeight > t.clientHeight + 2;
+        if ((horiz && canX) || (!horiz && canY)) return;
+      }
+      t = t.parentNode;
+    }
     e.preventDefault();
     const raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
     const dy = e.deltaMode === 1 ? raw * 38 : e.deltaMode === 2 ? raw * innerHeight * 0.85 : raw;
@@ -62,7 +70,9 @@ if (!TOUCH && !RM) {
     S.t = clamp(S.t + dy, 0, S.max());
     S.on = true;
   }, { passive: false });
-  addEventListener('scroll', () => { if (!S.on) { S.y = S.t = scrollY; } }, { passive: true });
+  addEventListener('scroll', () => {
+    if (!S.on && Math.abs(scrollY - S.y) > 2) { S.y = S.t = scrollY; }
+  }, { passive: true });
 }
 addEventListener('resize', () => { S.t = S.y = clamp(scrollY, 0, S.max()); forceFrame(); });
 
@@ -83,11 +93,11 @@ function updateNav(y) {
   if (S.on) {
     const k = 1 - Math.exp(-11.5 * dt);
     S.y += (S.t - S.y) * k;
-    if (Math.abs(S.t - S.y) < 0.25) { S.y = S.t; S.on = false; }
-    scrollTo(0, S.y);
+    if (Math.abs(S.t - S.y) < 0.35) { S.y = S.t; S.on = false; }
+    scrollTo(0, Math.round(S.y));
   }
   const y = S.on ? S.y : scrollY, vh = innerHeight;
-  if (y !== lastY || innerWidth !== lastW) {
+  if (Math.abs(y - lastY) > 0.05 || innerWidth !== lastW) {
     updateNav(y);
     frame.forEach(f => f(y, vh));
     lastY = y; lastW = innerWidth;
@@ -244,23 +254,24 @@ function splitWords(node) {
 }
 
 /* ---------- horizontal pinned track ---------- */
-function hpin(section, track, prog, onP) {
-  let dist = 0;
+function hpin(section, track, prog, onP, onMeasure) {
+  let dist = 0, secTop = 0;
   const measure = () => {
-    if (innerWidth <= 760 && section.classList.contains('strip')) { section.style.height = ''; dist = 0; return; }
+    if (innerWidth <= 760 && section.classList.contains('strip')) { section.style.height = ''; dist = 0; secTop = section.offsetTop; onMeasure && onMeasure(); return; }
     dist = Math.max(0, track.scrollWidth - innerWidth);
     section.style.height = (dist + innerHeight) + 'px';
+    secTop = section.offsetTop;
+    onMeasure && onMeasure();
   };
   measure(); addEventListener('resize', measure); addEventListener('load', measure);
-  $$('img', track).forEach(i => i.addEventListener('load', () => { measure(); forceFrame(); }, { once: true }));
   frame.push((y, vh) => {
     if (!dist) { track.style.transform = ''; return; }
-    const top = section.offsetTop, p = clamp((y - top) / dist, 0, 1);
-    track.style.transform = `translate3d(${-p * dist}px,0,0)`;
+    const p = clamp((y - secTop) / dist, 0, 1);
+    track.style.transform = `translate3d(${(-p * dist).toFixed(2)}px,0,0)`;
     if (prog) prog.style.width = (p * 100) + '%';
     onP && onP(p, dist);
   });
-  return { measure, get dist() { return dist; }, top: () => section.offsetTop };
+  return { measure, get dist() { return dist; }, top: () => secTop };
 }
 
 /* =========================================================
@@ -482,19 +493,33 @@ function work() {
         return;
       }
       const k = all.indexOf(it), it2 = el('figure', 'item'); it2.dataset.cursor = 'View';
+      it2.style.aspectRatio = String(ratio(it));
       it2.appendChild(ph(it, { sizes: `${Math.round(70 * ratio(it))}vh` })); it2.insertAdjacentHTML('beforeend', `<span class="n mono mute">${pad3(allM.indexOf(it) + 1)}</span>`);
       it2.onclick = () => V.open(all, k, it2.firstChild, title); track.appendChild(it2);
     });
   });
   track.insertAdjacentHTML('beforeend', `<div class="next"><span class="mono mute">Next</span><a href="${nextHref}" data-cursor="Open">${nextTitle} →</a></div>`);
   const hud = $('.strip .hud .cnt'), cname = $('.strip .hud .cname');
+  const chipBtns = $$('.chip', chips), itemEls = $$('.item', track);
+  let chapXs = [], itemXs = [], lastCj = -1, lastIi = -1;
+  const cacheOffsets = () => {
+    chapXs = chapEls.map(c => c.offsetLeft);
+    itemXs = itemEls.map(it => it.offsetLeft);
+  };
   const H = hpin(strip, track, $('.strip .hud .rail i'), (p, dist) => {
-    const x = p * dist + innerWidth * .4; let cj = 0;
-    chapEls.forEach((c, j) => { if (c.offsetLeft <= x) cj = j; });
-    cname.textContent = chapters[cj] ? chapters[cj].name : ''; $$('.chip', chips).forEach((b, j) => b.classList.toggle('on', j === cj));
-    const items = $$('.item', track); let ii = 0; items.forEach((it, j) => { if (it.offsetLeft <= x) ii = j; });
-    hud.textContent = allM.length ? `${pad3(ii + 1)} / ${pad3(allM.length)}` : '000 / 000';
-  });
+    const x = p * dist + innerWidth * .4;
+    let cj = 0; for (let j = 0; j < chapXs.length; j++) if (chapXs[j] <= x) cj = j;
+    if (cj !== lastCj) {
+      lastCj = cj;
+      cname.textContent = chapters[cj] ? chapters[cj].name : '';
+      chipBtns.forEach((b, j) => b.classList.toggle('on', j === cj));
+    }
+    let ii = 0; for (let j = 0; j < itemXs.length; j++) if (itemXs[j] <= x) ii = j;
+    if (ii !== lastIi) {
+      lastIi = ii;
+      hud.textContent = allM.length ? `${pad3(ii + 1)} / ${pad3(allM.length)}` : '000 / 000';
+    }
+  }, cacheOffsets);
 
   // ----- grid view (justified rows)
   const grid = $('.jgrid');
