@@ -4,3 +4,6 @@ _build/
 *.tar
 .DS_Store
 Thumbs.db
+
+*.mov
+_video_mentah/
