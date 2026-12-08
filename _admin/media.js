@@ -88,6 +88,18 @@
       if (!json.ok) throw new Error(json.error || 'Upload photo failed');
 
       if (saveOriginal) {
+        // Hero HD: 3200px WebP for the website (originals stay local in _admin/originals)
+        try {
+          const webp3200 = await renderResizedWebP(bitmap, 3200, 0.8);
+          const hRes = await fetch('/api/media/photo-hd', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: json.id, webp3200 }),
+          });
+          const hJson = await hRes.json();
+          if (hJson.ok && hJson.photo) json.photo = hJson.photo;
+        } catch (err) { console.warn('Hero HD encode failed', err); }
+
         const m = /\.[a-z0-9]{2,5}$/i.exec(file.name || '');
         const ext = m ? m[0].toLowerCase() : '.jpg';
         const oRes = await fetch(`/api/media/photo-orig?id=${encodeURIComponent(json.id)}&ext=${encodeURIComponent(ext)}`, {

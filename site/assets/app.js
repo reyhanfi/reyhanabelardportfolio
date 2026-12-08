@@ -35,6 +35,22 @@ function ph(n, { sizes = '50vw', cls = '', eager = false, ar = true } = {}) {
 }
 const src = (n, s = 1200) => `media/${n}-${s}.webp`;
 /* poster tile for video items (same look as .ph) */
+/* hero-grade image: 1200 / 2200 / 3200 (HD) WebP, sized to how 'cover' actually crops it */
+function heroImg(n, high) {
+  const p = P[n], i = new Image(), r = p.w / p.h;
+  i.alt = p.cap || 'Reyhan Abelard'; i.decoding = 'async'; i.draggable = false;
+  if (high) i.fetchPriority = 'high';
+  i.sizes = `max(100vw, ${Math.round(r * 100)}vh)`;
+  i.srcset = `media/${n}-1200.webp 1200w, media/${n}-2200.webp 2200w` + (p.hd ? `, media/${n}-3200.webp 3200w` : '');
+  i.src = `media/${n}-2200.webp`;
+  return i;
+}
+function imgReady(i) {
+  return new Promise(res => {
+    const fin = () => (i.decode ? i.decode().catch(() => {}) : Promise.resolve()).then(res);
+    if (i.complete && i.naturalWidth) fin(); else { i.addEventListener('load', fin, { once: true }); i.addEventListener('error', res, { once: true }); }
+  });
+}
 function vph(poster, cls = '') { const d = el('div', 'ph ok ' + cls); const i = new Image(); i.src = poster; i.alt = ''; i.draggable = false; i.className = 'ok'; d.appendChild(i); return d; }
 const thumb = (it, o) => isImg(it) ? ph(it, o) : vph(it.p);
 
@@ -292,10 +308,7 @@ function home() {
     d.style.backgroundImage = `url(data:image/webp;base64,${p.q})`;
     d.style.backgroundColor = '#000';
     d.dataset.n = it;
-    const i = new Image();
-    i.alt = p.cap || 'Reyhan Abelard';
-    i.decoding = 'async'; i.draggable = false; if (!eager) i.loading = 'lazy';
-    i.src = p.orig ? `media/${p.orig}` : src(it, 2200);
+    const i = heroImg(it, eager);
     const ok = () => { i.classList.add('ok'); d.classList.add('ok'); };
     if (i.complete && i.naturalWidth) ok(); else i.addEventListener('load', ok, { once: true });
     d.appendChild(i);
@@ -397,16 +410,24 @@ function home() {
     $('.loader .who .mute:last-child').textContent = ` / ${pad2(seq.length)}`;
     const nodes = seq.map((it, k) => {
       const last = k === seq.length - 1;
-      const d = isImg(it) ? ph(it, { sizes: last ? '100vw' : '300px', eager: true, ar: false }) : vph(it.p || '');
+      let d;
+      if (!isImg(it)) d = vph(it.p || '');
+      else if (last) { d = el('div', 'ph'); d.style.backgroundImage = `url(data:image/webp;base64,${P[it].q})`; d.style.backgroundColor = P[it].c; const i = heroImg(it, true); i.classList.add('ok'); d.classList.add('ok'); d.appendChild(i); }
+      else d = ph(it, { sizes: '300px', eager: true, ar: false });
       const r = last ? 0 : (Math.random() * 2 - 1) * 7, x = last ? 0 : (Math.random() * 2 - 1) * 9, y = last ? 0 : (Math.random() * 2 - 1) * 7;
       d.style.setProperty('--r', r.toFixed(2) + 'deg'); d.style.setProperty('--x', x.toFixed(1) + '%'); d.style.setProperty('--y', y.toFixed(1) + '%');
       d.style.zIndex = k + 1; st.appendChild(d); return d;
     });
-    const lastImg = $('img', nodes[nodes.length - 1]);
-    let ready = false; const done = () => ready = true;
-    if (!lastImg || (lastImg.complete && lastImg.naturalWidth)) done(); else { lastImg.addEventListener('load', done, { once: true }); lastImg.addEventListener('error', done, { once: true }); }
-    const step = RM ? 0 : 120, minT = step * seq.length;
-    let c = 0, shown = -1, t0 = performance.now();
+    // 1) load + decode every hero frame (HD) and every print before anything moves
+    const waitFor = [...$$('.hero .slide img'), ...$$('img', st)];
+    let loaded = 0, allIn = false;
+    waitFor.forEach(i => imgReady(i).then(() => loaded++));
+    Promise.all(waitFor.map(imgReady)).then(() => allIn = true);
+    const lbar = $('.loader .bar i');
+    L.classList.add('loading');
+    fi.textContent = '00'; $('.loader .who .mute:last-child').textContent = ` / ${pad2(waitFor.length)}`; fc.textContent = 'Loading frames';
+    const step = RM ? 0 : 115;
+    let c = 0, shown = -1, t0 = performance.now(), last = t0, phase = 0, p2 = 0;
     function show(k) {
       nodes.forEach((x, j) => { x.classList.toggle('on', j <= k); x.classList.toggle('old', j < k - 1); });
       fi.textContent = pad2(k + 1); fc.textContent = heroCap(seq[k]);
@@ -416,14 +437,29 @@ function home() {
       const top = nodes[nodes.length - 1], r = st.getBoundingClientRect();
       const sc = Math.max(innerWidth / r.width, innerHeight / r.height) * 1.002;
       top.style.transform = `translate(0,0) rotate(0deg) scale(${sc})`;
-      setTimeout(() => { $('.hero').classList.add('in'); go(0); L.classList.add('out'); }, RM ? 0 : 900);
-      setTimeout(() => L.remove(), RM ? 50 : 1500);
+      setTimeout(() => { $('.hero').classList.add('in'); go(0); L.classList.add('out'); }, RM ? 0 : 1250);
+      setTimeout(() => L.remove(), RM ? 50 : 2000);
     }
     (function tick(now) {
-      const e = Math.max(0, now - t0), k = Math.min(seq.length - 1, Math.floor(e / (step || 1)));
-      if (k !== shown && !RM) { shown = k; show(k); }
-      c = lerp(c, Math.min(100, (e / minT) * 100), .25); cnt.textContent = pad3(Math.round(c));
-      if (e > minT + 260 && (ready || e > 2600)) { cnt.textContent = '100'; if (RM) show(seq.length - 1); open(); return; }
+      const dt = Math.min(.05, (now - last) / 1000); last = now;
+      const e = now - t0;
+      if (phase === 0) {
+        // counter follows real progress, eased so it never jumps
+        const target = (allIn ? 1 : loaded / waitFor.length) * 100;
+        c += (Math.min(target, 100) - c) * (1 - Math.exp(-dt * 7));
+        if (allIn && c > 99.4) c = 100;
+        cnt.textContent = pad3(Math.round(c)); fi.textContent = pad2(loaded);
+        if (lbar) lbar.style.setProperty('--p', (c / 100).toFixed(3));
+        if ((allIn && c === 100) || e > 20000) {
+          phase = 1; p2 = now; cnt.textContent = '100';
+          L.classList.remove('loading'); L.classList.add('printing');
+          $('.loader .who .mute:last-child').textContent = ` / ${pad2(seq.length)}`;
+        }
+      } else {
+        const k = Math.min(seq.length - 1, Math.floor((now - p2) / (step || 1)));
+        if (k !== shown && !RM) { shown = k; show(k); }
+        if (now - p2 > step * seq.length + 380) { if (RM) show(seq.length - 1); open(); return; }
+      }
       requestAnimationFrame(tick);
     })(t0);
     curtain.style.display = 'none'; curtain.classList.add('up'); setTimeout(() => curtain.style.display = '', 2000);

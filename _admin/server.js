@@ -12,6 +12,8 @@ const ADMIN_DIR = __dirname;
 const DATA_FILE = path.join(SITE_DIR, 'assets', 'data.js');
 const MEDIA_DIR = path.join(SITE_DIR, 'media');
 const VIDEO_DIR = path.join(SITE_DIR, 'video');
+// Full-res originals stay local (not deployed). The site uses <id>-3200.webp for Hero HD.
+const ORIG_DIR = path.join(ADMIN_DIR, 'originals');
 const BACKUP_DIR = path.join(ADMIN_DIR, 'backups');
 const TRASH_DIR = path.join(ADMIN_DIR, 'trash');
 const TRASH_MEDIA_DIR = path.join(TRASH_DIR, 'media');
@@ -23,6 +25,7 @@ const HOST = '127.0.0.1';
 
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 fs.mkdirSync(VIDEO_DIR, { recursive: true });
+fs.mkdirSync(ORIG_DIR, { recursive: true });
 fs.mkdirSync(BACKUP_DIR, { recursive: true });
 fs.mkdirSync(TRASH_MEDIA_DIR, { recursive: true });
 fs.mkdirSync(TRASH_VIDEO_DIR, { recursive: true });
@@ -64,13 +67,14 @@ function trashPhotosByIds(ids) {
     const rec = data.photos[id];
     if (!rec) continue;
     const files = [];
-    for (const size of [600, 1200, 2200]) {
+    for (const size of [600, 1200, 2200, 3200]) {
       const fn = `${id}-${size}.webp`;
       if (moveFileSafe(path.join(MEDIA_DIR, fn), path.join(TRASH_MEDIA_DIR, fn))) files.push(fn);
     }
     if (rec.orig) {
       const ofn = path.basename(rec.orig);
-      if (moveFileSafe(path.join(MEDIA_DIR, ofn), path.join(TRASH_MEDIA_DIR, ofn))) files.push(ofn);
+      const ofrom = fs.existsSync(path.join(ORIG_DIR, ofn)) ? path.join(ORIG_DIR, ofn) : path.join(MEDIA_DIR, ofn);
+      if (moveFileSafe(ofrom, path.join(TRASH_MEDIA_DIR, ofn))) files.push(ofn);
     }
     trash.unshift({
       trashId: `tr-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
@@ -411,10 +415,23 @@ async function handleApi(req, res, urlObj) {
     if (!data.photos[id]) return sendError(res, 404, 'Photo record not found');
     const origBuf = await readBody(req, 120 * 1024 * 1024);
     const filename = `${id}-orig${ext}`;
-    fs.writeFileSync(path.join(MEDIA_DIR, filename), origBuf);
+    fs.writeFileSync(path.join(ORIG_DIR, filename), origBuf);
     data.photos[id].orig = filename;
     writeData(data);
     return sendJson(res, 200, { ok: true, id, orig: filename, photo: data.photos[id] });
+  }
+
+  // POST /api/media/photo-hd  (JSON {id, webp3200}) -> <id>-3200.webp used by the Hero
+  if (req.method === 'POST' && pathname === '/api/media/photo-hd') {
+    const body = JSON.parse((await readBody(req, 40 * 1024 * 1024)).toString('utf8'));
+    const id = String(body.id || '');
+    if (!/^[a-z0-9_-]+$/i.test(id) || !body.webp3200) return sendError(res, 400, 'Invalid HD payload');
+    const data = readData();
+    if (!data.photos[id]) return sendError(res, 404, 'Photo record not found');
+    fs.writeFileSync(path.join(MEDIA_DIR, `${id}-3200.webp`), Buffer.from(body.webp3200, 'base64'));
+    data.photos[id].hd = 1;
+    writeData(data);
+    return sendJson(res, 200, { ok: true, id, photo: data.photos[id] });
   }
 
   // DELETE /api/media/photo/:id  -> move to Trash (Backup & Restore)
@@ -484,7 +501,8 @@ async function handleApi(req, res, urlObj) {
 
     if (entry.kind === 'photo') {
       for (const fn of entry.files || []) {
-        moveFileSafe(path.join(TRASH_MEDIA_DIR, path.basename(fn)), path.join(MEDIA_DIR, path.basename(fn)));
+        const bn = path.basename(fn);
+        moveFileSafe(path.join(TRASH_MEDIA_DIR, bn), path.join(/-orig\./.test(bn) ? ORIG_DIR : MEDIA_DIR, bn));
       }
       if (entry.id && entry.photo) {
         data.photos[entry.id] = entry.photo;
