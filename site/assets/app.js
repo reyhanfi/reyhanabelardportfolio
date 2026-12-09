@@ -261,6 +261,26 @@ const V = (() => {
   return { open };
 })();
 
+/* ---------- memory keeper ----------
+   Long catalogs: photos far outside the screen give their pixels back to the browser and are
+   re-attached (same file, same quality, from cache) well before they scroll into view again. */
+const keeper = new IntersectionObserver(es => es.forEach(e => {
+  const d = e.target, i = d.querySelector('img'); if (!i) return;
+  if (e.isIntersecting) {
+    if (i.dataset.ss == null) return;
+    const ok = () => { i.classList.add('ok'); d.classList.add('ok'); };
+    i.addEventListener('load', ok, { once: true });
+    i.sizes = i.dataset.sz; if (i.dataset.ss) i.srcset = i.dataset.ss; i.src = i.dataset.s;
+    delete i.dataset.ss; delete i.dataset.s; delete i.dataset.sz;
+    if (i.complete && i.naturalWidth) ok();
+  } else if (i.dataset.ss == null && i.getAttribute('src') && i.complete) {
+    i.dataset.ss = i.getAttribute('srcset') || ''; i.dataset.s = i.getAttribute('src'); i.dataset.sz = i.sizes;
+    i.removeAttribute('srcset'); i.removeAttribute('src');
+    i.classList.remove('ok'); d.classList.remove('ok');
+  }
+}), { rootMargin: '250% 250% 250% 250%' });
+const keep = (nodes) => { if (nodes.length > 24) nodes.forEach(n => keeper.observe(n)); };
+
 /* ---------- film modal ---------- */
 function filmModal(o) {
   o = o || { src: D.film.src, poster: D.film.poster, title: `${D.film.title} — ${D.film.sub}` };
@@ -345,7 +365,7 @@ function home() {
   const soundBtn = el('button', 'sound-btn mono', 'Sound · Off');
   soundBtn.type = 'button'; soundBtn.dataset.cursor = 'Sound';
   hero.appendChild(soundBtn);
-  let soundOn = false, hi = 0, ht, heroVisible = true;
+  let soundOn = false, hi = 0, ht, heroVisible = true, heroOff = false, started = false;
   function syncSoundBtn(vid) {
     if (!vid) { soundBtn.classList.remove('show', 'on'); return; }
     const active = !vid.muted && soundOn;
@@ -378,6 +398,7 @@ function home() {
     syncSoundBtn(curVid);
   });
   function go(k) {
+    started = true;
     const prevVid = $('video', slides[hi]); if (prevVid) { prevVid.pause(); prevVid.muted = true; }
     slides[hi].classList.remove('on'); hi = (k + slides.length) % slides.length; slides[hi].classList.add('on');
     const curVid = $('video', slides[hi]);
@@ -396,11 +417,19 @@ function home() {
   }
   cap.textContent = heroCap(H[0]); idx.textContent = `01 / ${pad2(slides.length)}`;
   hero.addEventListener('click', () => go(hi + 1));
+  const heroName = $('.hero .name'), heroMeta = $('.hero .meta');
   frame.push(y => {
+    // hero fully scrolled away: hide it (no painting of 6 HD layers) and pause the slideshow
+    const off = y > innerHeight * 1.05;
+    if (off !== heroOff) {
+      heroOff = off; hero.classList.toggle('off', off);
+      if (started) { clearTimeout(ht); if (!off) ht = setTimeout(() => go(hi + 1), 2500); }
+    }
+    if (off) return;
     const s = clamp(y / innerHeight, 0, 1);
     hero.style.setProperty('--p', s);
-    const nm = $('.hero .name'); nm.style.transform = `translate3d(0,${-s * 10}vh,0)`; nm.style.opacity = 1 - s * 1.6;
-    $('.hero .meta').style.opacity = 1 - s * 2;
+    heroName.style.transform = `translate3d(0,${-s * 10}vh,0)`; heroName.style.opacity = 1 - s * 1.6;
+    heroMeta.style.opacity = 1 - s * 2;
     soundBtn.style.opacity = s > 0.4 ? 0 : '';
     slides.forEach(x => x.style.transform = `translate3d(0,${s * 25}vh,0)`);
     const nowVis = y < innerHeight * 0.85;
@@ -560,6 +589,7 @@ function work() {
   track.insertAdjacentHTML('beforeend', `<div class="next"><span class="mono mute">Next</span><a href="${nextHref}" data-cursor="Open">${nextTitle} →</a></div>`);
   const hud = $('.strip .hud .cnt'), cname = $('.strip .hud .cname');
   const chipBtns = $$('.chip', chips), itemEls = $$('.item', track);
+  keep($$('.item .ph', track));
   let chapXs = [], itemXs = [], lastCj = -1, lastIi = -1;
   const cacheOffsets = () => {
     chapXs = chapEls.map(c => c.offsetLeft);
@@ -597,11 +627,13 @@ function work() {
           else { d = el('div', 'ph ok gv'); d.innerHTML = `<video muted loop playsinline preload="none" poster="${n.p}" src="${n.v}"></video><span class="play mono">▶ ${n.l || 'Play'}</span>`; d.dataset.cursor = 'Play'; d.onclick = () => playVid(n); vio.observe($('video', d)); }
           d.style.width = (h * rr(n)) + 'px'; d.style.height = h + 'px'; r.appendChild(d);
         });
+        r.style.containIntrinsicSize = `auto ${Math.round(h)}px`;
         grid.appendChild(r); row = []; sum = 0;
       };
       c.items.forEach(n => { row.push(n); sum += rr(n); if (sum * target + gap * (row.length - 1) >= W) flush(false); });
       if (row.length) flush(true);
     });
+    keep($$('.row .ph:not(.gv)', grid));
     grid.insertAdjacentHTML('beforeend', `<div class="nextp"><span class="mono mute">Next</span><a href="${nextHref}" data-cursor="Open">${nextTitle} →</a></div>`);
   }
   let gw = 0; addEventListener('resize', () => { if (view === 'grid' && Math.abs(innerWidth - gw) > 40) { gw = innerWidth; buildGrid(); } });
