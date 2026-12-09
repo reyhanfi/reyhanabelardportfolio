@@ -150,7 +150,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:none}
 .floater.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
 .floater .fset{position:absolute;inset:0;opacity:0}
 .floater .fset.cur{opacity:1}
-.floater .ph{width:100%;position:absolute;inset:0;opacity:0;transition:opacity .28s var(--ease-io)}
+.floater .ph{width:100%;position:absolute;inset:0;opacity:0;transition:opacity .65s var(--ease-io)}
 .floater .ph img{transition:none}
 .floater .ph.ok::after{display:none}
 .floater .ph.on{opacity:1}
@@ -412,3 +412,12 @@ body.nav-hidden .w-bar{top:0}
 .hero.off .slide{visibility:hidden}
 .hero.off .ph img{transition:none}
 .jgrid .row{content-visibility:auto}
+
+/* back to top */
+.totop{position:fixed;right:var(--pad);bottom:64px;z-index:85;width:46px;height:46px;border-radius:50%;border:1px solid rgba(255,255,255,.22);background:rgba(11,11,10,.82);color:var(--fg);font-family:var(--mono);font-size:15px;display:grid;place-items:center;cursor:pointer;opacity:0;transform:translateY(14px);pointer-events:none;transition:opacity .5s var(--ease-io),transform .7s var(--ease),background .3s,color .3s,border-color .3s}
+.totop.show{opacity:1;transform:none;pointer-events:auto}
+.totop:hover{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.totop span{display:block;transition:transform .5s var(--ease)}
+.totop:hover span{transform:translateY(-2px)}
+html:has(.viewer.open) .totop,html:has(.filmbox.open) .totop{opacity:0;pointer-events:none}
+@media (max-width:760px){.totop{bottom:18px;width:42px;height:42px}}

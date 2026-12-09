@@ -163,6 +163,7 @@ function clock() {
 setInterval(clock, 1000); clock();
 
 /* ---------- hover floater (preview following cursor) ---------- */
+let floaterGen = 0;
 function floater(listEl, getIds) {
   if (TOUCH) return;
   const f = el('div', 'floater', '<div class="box"></div>'); document.body.appendChild(f);
@@ -193,9 +194,14 @@ function floater(listEl, getIds) {
       if (!s.nodes.length) return;
       if (cur && cur !== s) cur.g.classList.remove('cur');
       cur = s; s.g.classList.add('cur');
-      s.nodes.forEach((d, j) => d.classList.toggle('on', j === 0));
-      let k = 0;
-      if (s.nodes.length > 1) timer = setInterval(() => { s.nodes[k].classList.remove('on'); k = (k + 1) % s.nodes.length; s.nodes[k].classList.add('on'); }, 520);
+      // each new photo fades in on top of the previous one (no dip to black), then the old one is put away
+      let z = 1, k = 0; const g = ++floaterGen;
+      s.nodes.forEach((d, j) => { d.classList.toggle('on', j === 0); d.style.zIndex = j === 0 ? z : 0; });
+      if (s.nodes.length > 1) timer = setInterval(() => {
+        const prev = s.nodes[k]; k = (k + 1) % s.nodes.length; const next = s.nodes[k];
+        next.style.zIndex = ++z; next.classList.add('on');
+        setTimeout(() => { if (g === floaterGen && prev !== s.nodes[k]) prev.classList.remove('on'); }, 700);
+      }, 1100);
       f.classList.add('on');
     });
     a.addEventListener('mouseleave', () => { clearInterval(timer); f.classList.remove('on'); });
@@ -664,6 +670,19 @@ function work() {
   curtainUp();
   setTimeout(() => $('.w-head').classList.add('in'), 200);
 }
+
+/* ---------- back to top ---------- */
+(() => {
+  const b = el('button', 'totop', '<span aria-hidden="true">↑</span>');
+  b.type = 'button'; b.setAttribute('aria-label', 'Kembali ke atas'); b.dataset.cursor = 'Top';
+  b.onclick = () => S.to(0);
+  document.body.appendChild(b);
+  let shown = false;
+  frame.push(y => {
+    const want = y > innerHeight * 1.2;
+    if (want !== shown) { shown = want; b.classList.toggle('show', want); }
+  });
+})();
 
 if (document.body.dataset.page === 'home') home(); else work();
 })();
