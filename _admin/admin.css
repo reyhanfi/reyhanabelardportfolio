@@ -360,3 +360,22 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .crop-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 12px; background: #050506; }
 .crop-info { font-size: 11px; color: var(--muted); }
 .crop-warn { color: #fbbf24; }
+
+/* ---------- Hover picks ---------- */
+.hv-label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; margin: 4px 0 8px; }
+.hv-picked { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.hv-card .media-thumb { aspect-ratio: 4 / 3; }
+.hv-card.is-auto { opacity: .55; }
+.hv-x { position: absolute; right: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(0,0,0,.7); color: #fff; font-size: 11px; cursor: pointer; }
+.hv-x:hover { background: var(--danger, #ef4444); }
+.hv-group { margin-top: 10px; }
+.hv-gname { font-size: 12px; margin-bottom: 6px; color: var(--text); }
+.hv-pool { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.hv-tile { position: relative; aspect-ratio: 1; padding: 0; border: 2px solid transparent; border-radius: 6px; overflow: hidden; background: var(--bg); cursor: pointer; }
+.hv-tile img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .55; transition: opacity .15s, transform .2s; }
+.hv-tile:hover img { opacity: .9; }
+.hv-tile.on { border-color: var(--ok); }
+.hv-tile.on img { opacity: 1; }
+.hv-num { position: absolute; left: 5px; top: 5px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--ok); color: #052e16; font-size: 11px; font-weight: 700; display: none; align-items: center; justify-content: center; }
+.hv-tile.on .hv-num { display: inline-flex; }
+.hv-vid { position: absolute; right: 5px; bottom: 4px; font-size: 11px; color: #fff; text-shadow: 0 1px 3px #000; }

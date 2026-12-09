@@ -149,7 +149,11 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:none}
 @media (max-width:760px){.index-list a{grid-template-columns:40px 1fr 50px}.index-list a .d{display:none}}
 .floater{position:fixed;left:0;top:0;z-index:70;width:min(26vw,380px);pointer-events:none;opacity:0;transform:translate(-50%,-50%) scale(.8);transition:opacity .4s,transform .6s var(--ease)}
 .floater.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
-.floater .ph{width:100%;position:absolute;inset:0;opacity:0;transition:opacity .35s}
+.floater .fset{position:absolute;inset:0;opacity:0}
+.floater .fset.cur{opacity:1}
+.floater .ph{width:100%;position:absolute;inset:0;opacity:0;transition:opacity .28s var(--ease-io)}
+.floater .ph img{transition:none}
+.floater .ph.ok::after{display:none}
 .floater .ph.on{opacity:1}
 .floater .box{position:relative;width:100%;aspect-ratio:4/5;overflow:hidden}
 @media (hover:none){.floater{display:none}}

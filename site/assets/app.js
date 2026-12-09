@@ -166,18 +166,39 @@ setInterval(clock, 1000); clock();
 function floater(listEl, getIds) {
   if (TOUCH) return;
   const f = el('div', 'floater', '<div class="box"></div>'); document.body.appendChild(f);
-  const box = $('.box', f); let timer, fx = 0, fy = 0, on = false;
+  const box = $('.box', f); let timer, fx = 0, fy = 0, cur = null;
   (function mv() { fx = lerp(fx, mx, .12); fy = lerp(fy, my, .12); f.style.left = fx + 'px'; f.style.top = fy + 'px'; requestAnimationFrame(mv); })();
-  $$('a', listEl).forEach(a => {
+  // one persistent set of images per row: built once, kept decoded, reused on every hover
+  const sets = new Map();
+  const build = a => {
+    if (sets.has(a)) return sets.get(a);
+    const g = el('div', 'fset');
+    const nodes = getIds(a).filter(Boolean).map(n => { const d = thumb(n, { sizes: '380px', eager: true, ar: false }); g.appendChild(d); return d; });
+    nodes.forEach(d => { const i = $('img', d); if (i && i.decode) i.decode().catch(() => {}); });
+    box.appendChild(g); const s = { g, nodes }; sets.set(a, s); return s;
+  };
+  const rows = $$('a', listEl);
+  // warm every row before the cursor gets there: when the list comes near the viewport (or on first hover of the list)
+  let warmed = false;
+  const warm = () => {
+    if (warmed) return; warmed = true;
+    const idle = window.requestIdleCallback || (cb => setTimeout(cb, 60));
+    let i = 0; (function next() { if (i < rows.length) { build(rows[i++]); idle(next); } })();
+  };
+  new IntersectionObserver((es, o) => { if (es.some(e => e.isIntersecting)) { warm(); o.disconnect(); } }, { rootMargin: '900px 0px' }).observe(listEl);
+  listEl.addEventListener('mouseenter', warm);
+  rows.forEach(a => {
     a.addEventListener('mouseenter', () => {
-      const ids = getIds(a).filter(Boolean); box.innerHTML = ''; clearInterval(timer);
-      if (!ids.length) return;
-      const nodes = ids.map(n => { const d = thumb(n, { sizes: '380px', eager: true, ar: false }); box.appendChild(d); return d; });
-      let k = 0; nodes[0] && nodes[0].classList.add('on');
-      if (nodes.length > 1) timer = setInterval(() => { nodes[k].classList.remove('on'); k = (k + 1) % nodes.length; nodes[k].classList.add('on'); }, 520);
-      f.classList.add('on'); on = true;
+      const s = build(a); clearInterval(timer);
+      if (!s.nodes.length) return;
+      if (cur && cur !== s) cur.g.classList.remove('cur');
+      cur = s; s.g.classList.add('cur');
+      s.nodes.forEach((d, j) => d.classList.toggle('on', j === 0));
+      let k = 0;
+      if (s.nodes.length > 1) timer = setInterval(() => { s.nodes[k].classList.remove('on'); k = (k + 1) % s.nodes.length; s.nodes[k].classList.add('on'); }, 520);
+      f.classList.add('on');
     });
-    a.addEventListener('mouseleave', () => { clearInterval(timer); f.classList.remove('on'); on = false; });
+    a.addEventListener('mouseleave', () => { clearInterval(timer); f.classList.remove('on'); });
   });
 }
 
@@ -477,7 +498,7 @@ function home() {
   const ex = $('#exp-list');
   const fact = (c, k) => (c.facts.find(f => f[0] === k) || [])[1] || '';
   EXP.forEach((p, j) => ex.insertAdjacentHTML('beforeend', `<a href="work.html?p=${p.slug}" data-cursor="Open" data-k="${p.slug}"><span class="mono mute">${pad2(j + 1)}</span><span><span class="t">${p.title}</span><span class="k mono mute">${p.kicker}</span></span><span class="mono hide-s">${fact(p, 'Work')}</span><span class="mono mute hide-s">${fact(p, 'Place')}</span><span class="mono" style="text-align:right">${pad3(p.count)}</span></a>`));
-  floater(ex, a => { const p = caseBySlug[a.dataset.k], im = caseImgs(p); return [p.cover, ...im.filter((n, i) => n !== p.cover && i % Math.max(1, Math.floor(im.length / 7)) === 0)].slice(0, 8); });
+  floater(ex, a => { const p = caseBySlug[a.dataset.k], im = caseImgs(p); if (p.home && p.home.length) return p.home.slice(0, 8); return [p.cover, ...im.filter((n, i) => n !== p.cover && i % Math.max(1, Math.floor(im.length / 7)) === 0)].slice(0, 8); });
   const mq = $('.marquee .mq'); const names = ['PIONIR 2026', 'PORSENIGAMA 2026', 'GAMABAND', 'FARMASI CUP 2026', 'Z-FEST', 'MINIFEST', 'FIRST GATHERING', 'DIES NATALIS GEOGRAFI'];
   mq.innerHTML = [...names, ...names].map(n => `<span>${n}</span>`).join('');
 

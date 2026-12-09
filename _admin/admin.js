@@ -1315,30 +1315,7 @@
         </div>
       </div>
 
-      ${cs.type === 'specialty' ? `
-        <div class="card">
-          <div class="toolbar" style="margin-bottom:12px">
-            <div>
-              <strong>Hover Preview Picks (Beranda)</strong>
-              <div class="muted" style="font-size:12px">Foto yang muncul saat kursor hover di baris Specialty pada halaman depan. Kosongkan untuk otomatis ambil dari chapter.</div>
-            </div>
-            <button class="btn btn-sm" id="cd-pick-home">+ Pilih Foto Preview</button>
-          </div>
-          <div class="media-grid" id="home-picks-grid">
-            ${(cs.home || []).map((id, i) => `
-              <div class="media-card" data-idx="${i}">
-                <div class="media-thumb"><img src="${photoUrl(id, 600)}" alt=""></div>
-                <div class="media-body">
-                  <div class="media-sub mono">${id}</div>
-                  <div class="media-actions">
-                    <button class="icon-btn danger" data-rmh="${i}" title="Hapus">✕</button>
-                  </div>
-                </div>
-              </div>
-            `).join('') || '<div class="empty">Otomatis menggunakan item pertama dari chapter.</div>'}
-          </div>
-        </div>
-      ` : ''}
+      <div class="card" id="hover-card"></div>
     `;
 
     $('#cd-title', box).oninput = (e) => { cs.title = e.target.value; markDirty(true); };
@@ -1394,32 +1371,95 @@
       $('[data-rmf]', row).onclick = () => { cs.facts.splice(i, 1); markDirty(true); render(); };
     });
 
-    if (cs.type === 'specialty') {
-      const hpGrid = $('#home-picks-grid', box);
-      if (cs.home && cs.home.length) {
-        bindGridDrag(hpGrid, cs.home, () => { markDirty(true); render(); });
+    renderHoverPicks($('#hover-card', box), cs);
+  }
+
+  /* ---------- Hover preview picks: chosen from the media inside this section ---------- */
+  const HOVER_MAX = 8;
+  function renderHoverPicks(card, cs) {
+    if (!card) return;
+    const key = (it) => (isImg(it) ? it : `v:${it.v}`);
+    const thumbOf = (it) => (isImg(it) ? photoUrl(it, 600) : (it.p ? '/' + it.p.replace(/^\/+/, '') : ''));
+    const capOf = (it) => (isImg(it) ? ((state.data.photos[it] || {}).cap || it) : (it.l || it.v));
+    // every photo/video in this section, chapter by chapter (no duplicates)
+    const seen = new Set();
+    const groups = (cs.chapters || []).map((ch) => ({
+      name: ch.name,
+      items: (ch.items || []).filter((it) => { const k = key(it); if (seen.has(k)) return false; seen.add(k); return true; }),
+    })).filter((g) => g.items.length);
+    // keep only picks that still exist in this section
+    cs.home = (Array.isArray(cs.home) ? cs.home : []).filter((it) => seen.has(key(it)));
+    const picked = new Map(cs.home.map((it, i) => [key(it), i]));
+    const autoList = () => {
+      const all = groups.flatMap((g) => g.items);
+      if (cs.type === 'experience') {
+        const im = all.filter(isImg), step = Math.max(1, Math.floor(im.length / 7));
+        return [cs.cover, ...im.filter((n, i) => n !== cs.cover && i % step === 0)].filter(Boolean).slice(0, HOVER_MAX);
       }
-      $('#cd-pick-home', box).onclick = () => {
-        openMediaPicker({
-          title: `Pilih Foto Hover Preview — ${cs.title}`,
-          multi: true,
-          allowVideo: false,
-          onSelect(ids) {
-            cs.home = cs.home || [];
-            ids.forEach((id) => { if (!cs.home.includes(id)) cs.home.push(id); });
-            markDirty(true);
-            render();
-          },
-        });
+      return all.slice(0, HOVER_MAX);
+    };
+
+    card.innerHTML = `
+      <div class="toolbar" style="margin-bottom:12px">
+        <div>
+          <strong>Foto Hover (Beranda)</strong>
+          <div class="muted" style="font-size:12px">Foto yang bergantian muncul saat kursor diarahkan ke baris <b>${esc(cs.title)}</b> di halaman depan. Klik foto di bawah untuk memilih (maks ${HOVER_MAX}), drag untuk mengatur urutan.</div>
+        </div>
+        <div class="toolbar-left">
+          <span class="badge mono">${cs.home.length ? `${cs.home.length} / ${HOVER_MAX} dipilih` : 'Otomatis'}</span>
+          <button class="btn btn-sm btn-ghost" id="hv-auto" ${cs.home.length ? '' : 'disabled'}>Kembali ke otomatis</button>
+        </div>
+      </div>
+
+      <div class="hv-label mono muted">${cs.home.length ? 'Urutan tampil' : 'Saat ini otomatis — yang akan tampil:'}</div>
+      <div class="media-grid hv-picked" id="hv-picked">
+        ${(cs.home.length ? cs.home : autoList()).map((it, i) => `
+          <div class="media-card hv-card ${cs.home.length ? '' : 'is-auto'}" ${cs.home.length ? `data-idx="${i}"` : ''}>
+            <div class="media-thumb">
+              ${thumbOf(it) ? `<img src="${thumbOf(it)}" alt="" draggable="false">` : ''}
+              <span class="media-pill mono">${String(i + 1).padStart(2, '0')}</span>
+              ${isImg(it) ? '' : '<span class="media-pill video" style="left:auto;right:6px">VIDEO</span>'}
+              ${cs.home.length ? `<button class="hv-x" data-hvrm="${i}" title="Hapus dari hover">✕</button>` : ''}
+            </div>
+          </div>`).join('') || '<div class="empty">Section ini belum punya foto. Tambahkan foto di tab Chapters &amp; Media.</div>'}
+      </div>
+
+      ${groups.length ? `<div class="hv-label mono muted" style="margin-top:18px">Pilih dari foto di section ini</div>` : ''}
+      ${groups.map((g) => `
+        <div class="hv-group">
+          <div class="hv-gname">${esc(g.name)} <span class="mono muted">${g.items.length}</span></div>
+          <div class="hv-pool">
+            ${g.items.map((it) => {
+              const k = key(it), on = picked.has(k);
+              return `
+              <button class="hv-tile ${on ? 'on' : ''}" data-hvk="${esc(k)}" title="${esc(capOf(it))}">
+                ${thumbOf(it) ? `<img src="${thumbOf(it)}" alt="" loading="lazy" draggable="false">` : ''}
+                ${isImg(it) ? '' : '<span class="hv-vid">▶</span>'}
+                <span class="hv-num mono">${on ? picked.get(k) + 1 : ''}</span>
+              </button>`;
+            }).join('')}
+          </div>
+        </div>`).join('')}
+    `;
+
+    const commit = () => { markDirty(true); renderHoverPicks(card, cs); };
+    const byKey = new Map(groups.flatMap((g) => g.items).map((it) => [key(it), it]));
+    $$('[data-hvk]', card).forEach((b) => {
+      b.onclick = () => {
+        const k = b.dataset.hvk;
+        if (picked.has(k)) cs.home.splice(picked.get(k), 1);
+        else {
+          if (cs.home.length >= HOVER_MAX) return toast(`Maksimal ${HOVER_MAX} foto untuk hover`, 'err');
+          cs.home.push(byKey.get(k));
+        }
+        commit();
       };
-      $$('[data-rmh]', hpGrid).forEach((b) => {
-        b.onclick = () => {
-          cs.home.splice(Number(b.dataset.rmh), 1);
-          markDirty(true);
-          render();
-        };
-      });
-    }
+    });
+    $$('[data-hvrm]', card).forEach((b) => {
+      b.onclick = (e) => { e.stopPropagation(); cs.home.splice(Number(b.dataset.hvrm), 1); commit(); };
+    });
+    $('#hv-auto', card).onclick = () => { cs.home = []; commit(); };
+    if (cs.home.length > 1) bindGridDrag($('#hv-picked', card), cs.home, commit);
   }
 
   function renderCaseChapters(box, cs) {
