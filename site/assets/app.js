@@ -16,6 +16,8 @@ const caseImgs = c => c.chapters.flatMap(ch => ch.items.filter(isImg));
 const store = { get(k) { try { return localStorage.getItem(k) } catch (e) { return null } }, set(k, v) { try { localStorage.setItem(k, v) } catch (e) {} } };
 
 /* ---------- image factory ---------- */
+/* cache-buster for photos re-cropped in the admin */
+const vq = n => (P[n] && P[n].v ? `?v=${P[n].v}` : '');
 function ph(n, { sizes = '50vw', cls = '', eager = false, ar = true } = {}) {
   const p = P[n], d = el('div', 'ph ' + cls);
   d.style.backgroundImage = `url(data:image/webp;base64,${p.q})`;
@@ -26,14 +28,14 @@ function ph(n, { sizes = '50vw', cls = '', eager = false, ar = true } = {}) {
   i.alt = p.cap || 'Reyhan Abelard';
   i.decoding = 'async'; i.draggable = false; if (!eager) i.loading = 'lazy';
   i.sizes = sizes;
-  i.srcset = `media/${n}-600.webp 600w, media/${n}-1200.webp 1200w, media/${n}-2200.webp 2200w`;
-  i.src = `media/${n}-1200.webp`;
+  i.srcset = `media/${n}-600.webp${vq(n)} 600w, media/${n}-1200.webp${vq(n)} 1200w, media/${n}-2200.webp${vq(n)} 2200w`;
+  i.src = `media/${n}-1200.webp${vq(n)}`;
   const ok = () => { i.classList.add('ok'); d.classList.add('ok'); };
   if (i.complete && i.naturalWidth) ok(); else i.addEventListener('load', ok, { once: true });
   d.appendChild(i);
   return d;
 }
-const src = (n, s = 1200) => `media/${n}-${s}.webp`;
+const src = (n, s = 1200) => `media/${n}-${s}.webp${vq(n)}`;
 /* poster tile for video items (same look as .ph) */
 /* hero-grade image: 1200 / 2200 / 3200 (HD) WebP, sized to how 'cover' actually crops it */
 function heroImg(n, high) {
@@ -41,8 +43,8 @@ function heroImg(n, high) {
   i.alt = p.cap || 'Reyhan Abelard'; i.decoding = 'async'; i.draggable = false;
   if (high) i.fetchPriority = 'high';
   i.sizes = `max(100vw, ${Math.round(r * 100)}vh)`;
-  i.srcset = `media/${n}-1200.webp 1200w, media/${n}-2200.webp 2200w` + (p.hd ? `, media/${n}-3200.webp 3200w` : '');
-  i.src = `media/${n}-2200.webp`;
+  i.srcset = `media/${n}-1200.webp${vq(n)} 1200w, media/${n}-2200.webp${vq(n)} 2200w` + (p.hd ? `, media/${n}-3200.webp${vq(n)} 3200w` : '');
+  i.src = `media/${n}-2200.webp${vq(n)}`;
   return i;
 }
 function imgReady(i) {

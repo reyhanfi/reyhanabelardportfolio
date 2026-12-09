@@ -14,6 +14,8 @@ const MEDIA_DIR = path.join(SITE_DIR, 'media');
 const VIDEO_DIR = path.join(SITE_DIR, 'video');
 // Full-res originals stay local (not deployed). The site uses <id>-3200.webp for Hero HD.
 const ORIG_DIR = path.join(ADMIN_DIR, 'originals');
+// Untouched copies of a photo's WebP sizes from before its first crop (for Reset crop)
+const PRECROP_DIR = path.join(ADMIN_DIR, 'precrop');
 const BACKUP_DIR = path.join(ADMIN_DIR, 'backups');
 const TRASH_DIR = path.join(ADMIN_DIR, 'trash');
 const TRASH_MEDIA_DIR = path.join(TRASH_DIR, 'media');
@@ -26,6 +28,7 @@ const HOST = '127.0.0.1';
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 fs.mkdirSync(VIDEO_DIR, { recursive: true });
 fs.mkdirSync(ORIG_DIR, { recursive: true });
+fs.mkdirSync(PRECROP_DIR, { recursive: true });
 fs.mkdirSync(BACKUP_DIR, { recursive: true });
 fs.mkdirSync(TRASH_MEDIA_DIR, { recursive: true });
 fs.mkdirSync(TRASH_VIDEO_DIR, { recursive: true });
@@ -430,6 +433,67 @@ async function handleApi(req, res, urlObj) {
     if (!data.photos[id]) return sendError(res, 404, 'Photo record not found');
     fs.writeFileSync(path.join(MEDIA_DIR, `${id}-3200.webp`), Buffer.from(body.webp3200, 'base64'));
     data.photos[id].hd = 1;
+    writeData(data);
+    return sendJson(res, 200, { ok: true, id, photo: data.photos[id] });
+  }
+
+  // GET /api/media/crop-source?id=<id> -> best uncropped source (original > pre-crop 2200 > current 2200)
+  if (req.method === 'GET' && pathname === '/api/media/crop-source') {
+    const id = urlObj.searchParams.get('id') || '';
+    if (!/^[a-z0-9_-]+$/i.test(id)) return sendError(res, 400, 'Invalid photo ID');
+    const rec = readData().photos[id];
+    if (!rec) return sendError(res, 404, 'Photo record not found');
+    const cands = [];
+    if (rec.orig) cands.push(path.join(ORIG_DIR, path.basename(rec.orig)), path.join(MEDIA_DIR, path.basename(rec.orig)));
+    cands.push(path.join(PRECROP_DIR, `${id}-3200.webp`), path.join(PRECROP_DIR, `${id}-2200.webp`), path.join(MEDIA_DIR, `${id}-3200.webp`), path.join(MEDIA_DIR, `${id}-2200.webp`));
+    const hit = rec.crop ? cands.find((f) => fs.existsSync(f) && !f.startsWith(MEDIA_DIR + path.sep + id + '-')) || cands.find((f) => fs.existsSync(f)) : cands.find((f) => fs.existsSync(f));
+    if (!hit) return sendError(res, 404, 'Source file not found');
+    return serveFile(req, res, hit);
+  }
+
+  // POST /api/media/photo-crop  (JSON {id,w,h,q,c,crop,webp600,webp1200,webp2200[,webp3200]})
+  if (req.method === 'POST' && pathname === '/api/media/photo-crop') {
+    const body = JSON.parse((await readBody(req, 120 * 1024 * 1024)).toString('utf8'));
+    const id = String(body.id || '');
+    if (!/^[a-z0-9_-]+$/i.test(id) || !body.webp600 || !body.webp1200 || !body.webp2200) return sendError(res, 400, 'Invalid crop payload');
+    const data = readData();
+    const rec = data.photos[id];
+    if (!rec) return sendError(res, 404, 'Photo record not found');
+    if (!rec.pre) {
+      // first crop: keep the untouched files + metadata so the crop can be undone
+      for (const size of [600, 1200, 2200, 3200]) {
+        const from = path.join(MEDIA_DIR, `${id}-${size}.webp`), to = path.join(PRECROP_DIR, `${id}-${size}.webp`);
+        if (fs.existsSync(from) && !fs.existsSync(to)) fs.copyFileSync(from, to);
+      }
+      rec.pre = { w: rec.w, h: rec.h, q: rec.q, c: rec.c };
+    }
+    fs.writeFileSync(path.join(MEDIA_DIR, `${id}-600.webp`), Buffer.from(body.webp600, 'base64'));
+    fs.writeFileSync(path.join(MEDIA_DIR, `${id}-1200.webp`), Buffer.from(body.webp1200, 'base64'));
+    fs.writeFileSync(path.join(MEDIA_DIR, `${id}-2200.webp`), Buffer.from(body.webp2200, 'base64'));
+    if (body.webp3200) fs.writeFileSync(path.join(MEDIA_DIR, `${id}-3200.webp`), Buffer.from(body.webp3200, 'base64'));
+    rec.w = Math.round(Number(body.w)); rec.h = Math.round(Number(body.h));
+    if (body.q) rec.q = String(body.q);
+    if (body.c) rec.c = String(body.c);
+    rec.crop = body.crop || null;
+    rec.v = Date.now();
+    writeData(data);
+    return sendJson(res, 200, { ok: true, id, photo: data.photos[id] });
+  }
+
+  // POST /api/media/photo-uncrop  (JSON {id}) -> restore the pre-crop files
+  if (req.method === 'POST' && pathname === '/api/media/photo-uncrop') {
+    const body = JSON.parse((await readBody(req, 1024 * 1024)).toString('utf8'));
+    const id = String(body.id || '');
+    const data = readData();
+    const rec = data.photos[id];
+    if (!rec || !rec.pre) return sendError(res, 400, 'Foto ini belum pernah di-crop');
+    for (const size of [600, 1200, 2200, 3200]) {
+      const from = path.join(PRECROP_DIR, `${id}-${size}.webp`);
+      if (fs.existsSync(from)) fs.copyFileSync(from, path.join(MEDIA_DIR, `${id}-${size}.webp`));
+    }
+    Object.assign(rec, rec.pre);
+    delete rec.pre; delete rec.crop;
+    rec.v = Date.now();
     writeData(data);
     return sendJson(res, 200, { ok: true, id, photo: data.photos[id] });
   }

@@ -44,7 +44,8 @@
   }
 
   function photoUrl(id, size = 600) {
-    return `/media/${id}-${size}.webp`;
+    const p = state.data && state.data.photos && state.data.photos[id];
+    return `/media/${id}-${size}.webp${p && p.v ? `?v=${p.v}` : ''}`;
   }
 
   function coverUrl(cover) {
@@ -227,6 +228,8 @@
   }
 
   function closeModal() {
+    $('#modal').classList.remove('modal-crop');
+    if (window.__cropCleanup) { window.__cropCleanup(); window.__cropCleanup = null; }
     $('#modal-backdrop').hidden = true;
     $('#modal-body').innerHTML = '';
     $('#modal-foot').innerHTML = '';
@@ -264,6 +267,172 @@
         const [moved] = items.splice(dragIdx, 1);
         items.splice(toIdx, 0, moved);
         onReorder();
+      });
+    });
+  }
+
+  /* ---------- Chapter editor drag & drop ----------
+     - drag a card: reorder inside a chapter or move it to another chapter
+     - drop photo/video files from the computer onto a chapter: upload into it (at the drop position)
+     - drag the ⠿ handle: reorder chapters */
+  function bindChapterDnD(box, cs) {
+    let drag = null; // { kind: 'item', ci, ii } | { kind: 'chapter', ci }
+    const MARKS = ['ins-before', 'ins-after', 'drop-target', 'file-over', 'chap-ins-before', 'chap-ins-after'];
+    const clearMarks = () => MARKS.forEach((m) => $$('.' + m, box).forEach((x) => x.classList.remove(m)));
+    const hasFiles = (e) => [...((e.dataTransfer && e.dataTransfer.types) || [])].includes('Files');
+    const commit = () => { markDirty(true); render(); };
+
+    // nearest card to the pointer -> insert before / after it
+    function slotIn(grid, e) {
+      const cards = $$('.media-card[data-idx]', grid);
+      if (!cards.length) return { idx: 0, card: null, after: false };
+      let best = null, bd = Infinity;
+      cards.forEach((c) => {
+        const r = c.getBoundingClientRect();
+        const dx = Math.max(r.left - e.clientX, 0, e.clientX - r.right);
+        const dy = Math.max(r.top - e.clientY, 0, e.clientY - r.bottom);
+        const d = dx + dy * 3;
+        if (d < bd) { bd = d; best = c; }
+      });
+      const r = best.getBoundingClientRect();
+      const after = e.clientX > r.left + r.width / 2;
+      return { idx: Number(best.dataset.idx) + (after ? 1 : 0), card: best, after };
+    }
+
+    $$('.media-card img', box).forEach((im) => { im.draggable = false; });
+
+    $$('[data-cgrid]', box).forEach((grid) => {
+      const ci = Number(grid.dataset.cgrid);
+      $$('.media-card[data-idx]', grid).forEach((card) => {
+        card.draggable = true;
+        card.addEventListener('dragstart', (e) => {
+          if (e.target.closest('button, input, label')) { e.preventDefault(); return; }
+          drag = { kind: 'item', ci, ii: Number(card.dataset.idx) };
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', `ra-item:${ci},${drag.ii}`);
+          const th = $('.media-thumb', card);
+          if (th) e.dataTransfer.setDragImage(th, th.offsetWidth / 2, th.offsetHeight / 2);
+          requestAnimationFrame(() => card.classList.add('dragging'));
+          box.classList.add('is-dragging');
+        });
+        card.addEventListener('dragend', () => {
+          card.classList.remove('dragging'); box.classList.remove('is-dragging');
+          clearMarks(); drag = null;
+        });
+      });
+    });
+
+    $$('[data-chandle]', box).forEach((h) => {
+      h.addEventListener('dragstart', (e) => {
+        e.stopPropagation();
+        const ci = Number(h.dataset.chandle);
+        drag = { kind: 'chapter', ci };
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', `ra-chapter:${ci}`);
+        const card = h.closest('.chapter-card');
+        e.dataTransfer.setDragImage(card, 40, 30);
+        requestAnimationFrame(() => card.classList.add('dragging'));
+      });
+      h.addEventListener('dragend', () => {
+        const card = h.closest('.chapter-card'); card && card.classList.remove('dragging');
+        clearMarks(); drag = null;
+      });
+    });
+
+    $$('.chapter-card[data-ci]', box).forEach((chap) => {
+      const tci = Number(chap.dataset.ci);
+      const grid = $('[data-cgrid]', chap);
+      chap.addEventListener('dragover', (e) => {
+        const files = hasFiles(e);
+        if (!files && !drag) return;
+        e.preventDefault();
+        clearMarks();
+        if (files) {
+          e.dataTransfer.dropEffect = 'copy';
+          chap.classList.add('file-over');
+          const s = slotIn(grid, e);
+          if (s.card) s.card.classList.add(s.after ? 'ins-after' : 'ins-before');
+          return;
+        }
+        e.dataTransfer.dropEffect = 'move';
+        if (drag.kind === 'chapter') {
+          if (drag.ci === tci) return;
+          const r = chap.getBoundingClientRect();
+          chap.classList.add(e.clientY < r.top + r.height / 2 ? 'chap-ins-before' : 'chap-ins-after');
+          return;
+        }
+        const s = slotIn(grid, e);
+        if (s.card) s.card.classList.add(s.after ? 'ins-after' : 'ins-before');
+        else grid.classList.add('drop-target');
+      });
+      chap.addEventListener('dragleave', (e) => {
+        if (!chap.contains(e.relatedTarget)) MARKS.forEach((m) => { chap.classList.remove(m); $$('.' + m, chap).forEach((x) => x.classList.remove(m)); });
+      });
+      chap.addEventListener('drop', async (e) => {
+        const files = hasFiles(e);
+        if (!files && !drag) return;
+        e.preventDefault();
+        const s = slotIn(grid, e);
+        clearMarks();
+
+        if (files) {
+          const ch = cs.chapters[tci];
+          const list = [...e.dataTransfer.files];
+          const imgs = list.filter((f) => f.type.startsWith('image/'));
+          const vids = list.filter((f) => f.type.startsWith('video/'));
+          if (!imgs.length && !vids.length) return toast('Hanya file foto atau video yang bisa diupload', 'err');
+          let at = Math.min(s.idx, ch.items.length);
+          if (imgs.length) {
+            await handlePhotoUpload(imgs, `${cs.title} — ${ch.name}`, (id) => {
+              ch.items.splice(at++, 0, id);
+              if (!cs.cover) cs.cover = id;
+            });
+          }
+          for (let k = 0; k < vids.length; k++) {
+            const f = vids[k];
+            setProgress(true, `Mengupload video ${f.name} (${k + 1} / ${vids.length})...`, ((k + 0.4) / vids.length) * 100);
+            try {
+              const item = await window.MediaTools.uploadVideoFile(f, '', null);
+              ch.items.splice(at++, 0, item);
+              if (!cs.cover && item.p) cs.cover = item.p;
+            } catch (err) {
+              toast(err.message || `Gagal upload ${f.name}`, 'err');
+            }
+          }
+          if (vids.length) {
+            try {
+              const dataRes = await fetch('/api/data', { cache: 'no-store' }).then((r) => r.json());
+              if (dataRes.ok) state.videos = dataRes.videos || [];
+            } catch {}
+            await saveData(true);
+            setProgress(false);
+            toast(`${vids.length} video diupload ke "${ch.name}"`);
+          }
+          render();
+          return;
+        }
+
+        if (drag.kind === 'chapter') {
+          const from = drag.ci;
+          if (from === tci) return;
+          const r = chap.getBoundingClientRect();
+          let to = tci + (e.clientY < r.top + r.height / 2 ? 0 : 1);
+          const [moved] = cs.chapters.splice(from, 1);
+          if (from < to) to--;
+          cs.chapters.splice(to, 0, moved);
+          drag = null;
+          return commit();
+        }
+
+        const { ci, ii } = drag;
+        let to = s.idx;
+        if (ci === tci && (to === ii || to === ii + 1)) { drag = null; return; }
+        const [moved] = cs.chapters[ci].items.splice(ii, 1);
+        if (ci === tci && to > ii) to--;
+        cs.chapters[tci].items.splice(Math.min(to, cs.chapters[tci].items.length), 0, moved);
+        if (ci !== tci) toast(`Dipindah ke "${cs.chapters[tci].name}"`);
+        drag = null;
+        commit();
       });
     });
   }
@@ -491,7 +660,8 @@
               <label>EXIF Info</label>
               <input type="text" id="ep-exif" class="input mono" value="${esc(p.x || '')}">
             </div>
-            <div class="muted mono" style="font-size:11px">Dimensi asli: ${p.w} × ${p.h} · Dominant: ${p.c}</div>
+            <div class="muted mono" style="font-size:11px">Dimensi: ${p.w} × ${p.h}${p.crop ? ' (sudah di-crop)' : ''} · Dominant: ${p.c}</div>
+            <div><button class="btn btn-sm" type="button" data-crop="${esc(id)}">✂ Crop foto</button></div>
           </div>
         </div>
       `,
@@ -508,6 +678,198 @@
           closeModal();
           render();
           toast('Metadata foto diperbarui (klik Simpan Perubahan untuk publish)');
+        };
+      },
+    });
+  }
+
+  /* ---------- Crop tool ---------- */
+  const CROP_RATIOS = [
+    ['Bebas', null], ['Asli', 'orig'], ['3:2', 3 / 2], ['2:3', 2 / 3], ['4:3', 4 / 3], ['3:4', 3 / 4],
+    ['4:5', 4 / 5], ['1:1', 1], ['16:9', 16 / 9], ['9:16', 9 / 16], ['2.39:1', 2.39],
+  ];
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-crop]');
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    openCropModal(b.dataset.crop);
+  }, true);
+
+  function openCropModal(id) {
+    const p = state.data.photos[id];
+    if (!p) return;
+    openModal({
+      title: `Crop Foto · ${id}`,
+      bodyHtml: `
+        <div class="crop-ui">
+          <div class="crop-ratios">${CROP_RATIOS.map(([l], i) => `<button class="chip-btn${i === 0 ? ' on' : ''}" data-cr="${i}">${l}</button>`).join('')}</div>
+          <div class="crop-stage-wrap">
+            <div class="crop-stage"><div class="crop-frame">
+              <img class="crop-img" alt="" draggable="false">
+              <div class="crop-box" hidden>
+                <i class="crop-grid"></i>
+                ${['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((d) => `<span class="crop-h ${d}" data-h="${d}"></span>`).join('')}
+              </div>
+            </div></div>
+            <div class="crop-loading mono">Memuat foto resolusi penuh…</div>
+          </div>
+          <div class="crop-info mono"><span class="crop-size"></span><span class="crop-warn"></span></div>
+        </div>`,
+      footHtml: `
+        ${p.crop ? '<button class="btn btn-ghost" id="cr-reset" style="margin-right:auto">↺ Kembalikan ke foto asli</button>' : ''}
+        <button class="btn btn-ghost" id="cr-full">Pilih semua</button>
+        <button class="btn btn-ghost" id="cr-cancel">Batal</button>
+        <button class="btn btn-primary" id="cr-save" disabled>Simpan Crop</button>`,
+      onMount(body, foot) {
+        $('#modal').classList.add('modal-crop');
+        const stage = $('.crop-frame', body), img = $('.crop-img', body), box = $('.crop-box', body);
+        const sizeEl = $('.crop-size', body), warnEl = $('.crop-warn', body);
+        let W = 0, H = 0;                                   // natural size of the source
+        let n = p.crop ? { ...p.crop } : { x: 0, y: 0, w: 1, h: 1 }; // normalized crop rect
+        let R = null;                                       // locked ratio (px w / px h) or null
+        const MIN = 24;
+
+        const dims = () => ({ SW: stage.clientWidth, SH: stage.clientHeight });
+        function draw() {
+          box.style.left = n.x * 100 + '%'; box.style.top = n.y * 100 + '%';
+          box.style.width = n.w * 100 + '%'; box.style.height = n.h * 100 + '%';
+          const pw = Math.round(n.w * W), phh = Math.round(n.h * H);
+          sizeEl.textContent = `${pw} × ${phh} px · rasio ${(pw / phh).toFixed(3)}`;
+          warnEl.textContent = pw < 1600 && phh < 1600 ? '  ·  hasil kecil, bisa kurang tajam di layar besar' : '';
+        }
+        function fitRatio(r) {
+          if (!r) return;
+          const { SW, SH } = dims();
+          const cx = (n.x + n.w / 2) * SW, cy = (n.y + n.h / 2) * SH;
+          let w = Math.min(SW, SH * r), h = w / r;
+          let x = Math.min(Math.max(cx - w / 2, 0), SW - w), y = Math.min(Math.max(cy - h / 2, 0), SH - h);
+          n = { x: x / SW, y: y / SH, w: w / SW, h: h / SH };
+        }
+
+        // pointer interaction in stage pixels
+        let act = null;
+        function toPx(e) { const r = stage.getBoundingClientRect(); return { x: Math.min(Math.max(e.clientX - r.left, 0), r.width), y: Math.min(Math.max(e.clientY - r.top, 0), r.height) }; }
+        function resize(s, dir, pt, anchor) {
+          const { SW, SH } = dims();
+          let x1 = s.x, y1 = s.y, x2 = s.x + s.w, y2 = s.y + s.h;
+          if (dir.includes('w')) x1 = Math.min(pt.x, x2 - MIN);
+          if (dir.includes('e')) x2 = Math.max(pt.x, x1 + MIN);
+          if (dir.includes('n')) y1 = Math.min(pt.y, y2 - MIN);
+          if (dir.includes('s')) y2 = Math.max(pt.y, y1 + MIN);
+          x1 = Math.max(0, x1); y1 = Math.max(0, y1); x2 = Math.min(SW, x2); y2 = Math.min(SH, y2);
+          if (R) {
+            let w = x2 - x1, h = y2 - y1;
+            const corner = dir.length === 2;
+            if (corner) {
+              const ax = dir.includes('w') ? s.x + s.w : s.x, ay = dir.includes('n') ? s.y + s.h : s.y;
+              if (w / h > R) w = h * R; else h = w / R;
+              const maxW = dir.includes('w') ? ax : SW - ax, maxH = dir.includes('n') ? ay : SH - ay;
+              w = Math.min(w, maxW, maxH * R); h = w / R;
+              x1 = dir.includes('w') ? ax - w : ax; y1 = dir.includes('n') ? ay - h : ay;
+            } else if (dir === 'e' || dir === 'w') {
+              const cy = s.y + s.h / 2;
+              const ax = dir === 'w' ? s.x + s.w : s.x, maxW = dir === 'w' ? ax : SW - ax;
+              w = Math.min(w, maxW, 2 * Math.min(cy, SH - cy) * R); h = w / R;
+              x1 = dir === 'w' ? ax - w : ax; y1 = cy - h / 2;
+            } else {
+              const cx = s.x + s.w / 2;
+              const ay = dir === 'n' ? s.y + s.h : s.y, maxH = dir === 'n' ? ay : SH - ay;
+              h = Math.min(h, maxH, 2 * Math.min(cx, SW - cx) / R); w = h * R;
+              y1 = dir === 'n' ? ay - h : ay; x1 = cx - w / 2;
+            }
+            x2 = x1 + w; y2 = y1 + h;
+          }
+          n = { x: x1 / SW, y: y1 / SH, w: (x2 - x1) / SW, h: (y2 - y1) / SH };
+        }
+        function down(e) {
+          if (!W || e.button > 0) return;
+          e.preventDefault();
+          const { SW, SH } = dims(), pt = toPx(e);
+          const s = { x: n.x * SW, y: n.y * SH, w: n.w * SW, h: n.h * SH };
+          const h = e.target.closest('[data-h]');
+          if (h) act = { kind: 'resize', dir: h.dataset.h, s };
+          else if (e.target.closest('.crop-box')) act = { kind: 'move', s, p0: pt };
+          else act = { kind: 'new', p0: pt };
+          stage.setPointerCapture(e.pointerId);
+          stage.classList.add('active');
+        }
+        function move(e) {
+          if (!act) return;
+          const { SW, SH } = dims(), pt = toPx(e);
+          if (act.kind === 'move') {
+            const x = Math.min(Math.max(act.s.x + pt.x - act.p0.x, 0), SW - act.s.w);
+            const y = Math.min(Math.max(act.s.y + pt.y - act.p0.y, 0), SH - act.s.h);
+            n = { x: x / SW, y: y / SH, w: n.w, h: n.h };
+          } else if (act.kind === 'resize') {
+            resize(act.s, act.dir, pt);
+          } else {
+            if (Math.abs(pt.x - act.p0.x) < 4 && Math.abs(pt.y - act.p0.y) < 4) return;
+            const dir = (pt.y < act.p0.y ? 'n' : 's') + (pt.x < act.p0.x ? 'w' : 'e');
+            resize({ x: act.p0.x, y: act.p0.y, w: 0, h: 0 }, dir, pt);
+          }
+          draw();
+        }
+        function up() { act = null; stage.classList.remove('active'); }
+        stage.addEventListener('pointerdown', down);
+        stage.addEventListener('pointermove', move);
+        stage.addEventListener('pointerup', up);
+        stage.addEventListener('pointercancel', up);
+        const onResize = () => draw();
+        addEventListener('resize', onResize);
+        const onKey = (e) => { if (e.key === 'Enter' && !$('#cr-save', foot).disabled) $('#cr-save', foot).click(); };
+        addEventListener('keydown', onKey);
+        window.__cropCleanup = () => { removeEventListener('resize', onResize); removeEventListener('keydown', onKey); };
+
+        $$('[data-cr]', body).forEach((b) => {
+          b.onclick = () => {
+            $$('[data-cr]', body).forEach((x) => x.classList.toggle('on', x === b));
+            const v = CROP_RATIOS[Number(b.dataset.cr)][1];
+            R = v === 'orig' ? W / H : v;
+            fitRatio(R); draw();
+          };
+        });
+        $('#cr-full', foot).onclick = () => { R = null; $$('[data-cr]', body).forEach((x, i) => x.classList.toggle('on', i === 0)); n = { x: 0, y: 0, w: 1, h: 1 }; draw(); };
+        $('#cr-cancel', foot).onclick = closeModal;
+
+        img.onload = () => {
+          W = img.naturalWidth; H = img.naturalHeight;
+          $('.crop-loading', body).remove();
+          box.hidden = false; $('#cr-save', foot).disabled = false;
+          draw();
+        };
+        img.onerror = () => { $('.crop-loading', body).textContent = 'Gagal memuat foto sumber.'; };
+        img.src = `/api/media/crop-source?id=${encodeURIComponent(id)}&t=${Date.now()}`;
+
+        $('#cr-save', foot).onclick = async () => {
+          const full = n.x < 0.001 && n.y < 0.001 && n.w > 0.999 && n.h > 0.999;
+          if (full && !p.crop) { closeModal(); return; }
+          const rect = { x: +n.x.toFixed(5), y: +n.y.toFixed(5), w: +n.w.toFixed(5), h: +n.h.toFixed(5) };
+          closeModal();
+          setProgress(true, 'Memotong foto & membuat ulang WebP…', 40);
+          try {
+            const photo = await window.MediaTools.cropPhotoFile(id, rect, { hd: !!p.hd });
+            state.data.photos[id] = photo;
+            toast('Foto berhasil di-crop. Semua tempat yang memakai foto ini ikut berubah.');
+          } catch (err) {
+            toast(err.message || 'Crop gagal', 'err');
+          } finally {
+            setProgress(false);
+            render();
+          }
+        };
+        const rs = $('#cr-reset', foot);
+        if (rs) rs.onclick = async () => {
+          closeModal();
+          setProgress(true, 'Mengembalikan foto asli…', 50);
+          try {
+            state.data.photos[id] = await window.MediaTools.uncropPhotoFile(id);
+            toast('Crop dibatalkan, foto kembali seperti semula');
+          } catch (err) {
+            toast(err.message || 'Reset gagal', 'err');
+          } finally {
+            setProgress(false);
+            render();
+          }
         };
       },
     });
@@ -671,6 +1033,7 @@
                   <div class="media-actions">
                     <button class="icon-btn" data-move="${idx},-1" title="Geser kiri">←</button>
                     <button class="icon-btn" data-move="${idx},1" title="Geser kanan">→</button>
+                    <button class="icon-btn" data-crop="${it}" title="Crop foto">✂</button>
                     <button class="icon-btn" data-edit="${it}" title="Edit caption/EXIF">✎</button>
                     <button class="icon-btn" data-rm="${idx}" title="Lepas dari Hero (file tetap di Library)">✕</button>
                     <button class="icon-btn danger" data-pdel-photo="${it}" title="Pindah ke Sampah (Backup & Restore)">🗑</button>
@@ -1064,14 +1427,15 @@
 
     box.innerHTML = `
       <div class="toolbar">
-        <div class="muted">Atur chapter, upload foto/video baru, atau drag kartu untuk mengubah urutan tampil.</div>
+        <div class="muted">Drag kartu untuk mengurutkan atau memindah ke chapter lain · tarik file foto/video dari komputer ke chapter untuk upload · tarik ⠿ untuk mengurutkan chapter.</div>
         <button class="btn btn-primary" id="btn-add-chap">+ Tambah Chapter</button>
       </div>
 
       ${cs.chapters.map((ch, ci) => `
-        <div class="chapter-card" data-ci="${ci}">
+        <div class="chapter-card" data-ci="${ci}" data-droplabel="Lepas untuk upload ke ${esc(ch.name)}">
           <div class="chapter-head">
             <div class="chapter-name-wrap">
+              <span class="chap-handle" draggable="true" data-chandle="${ci}" title="Drag untuk memindah urutan chapter">⠿</span>
               <span class="mono muted">CH ${String(ci + 1).padStart(2, '0')}</span>
               <input type="text" class="chapter-name-input" data-cname="${ci}" value="${esc(ch.name)}">
               <span class="badge mono">${(ch.items || []).length}</span>
@@ -1108,6 +1472,7 @@
                         <button class="icon-btn" data-imv="${ci},${ii},-1" title="Kiri">←</button>
                         <button class="icon-btn" data-imv="${ci},${ii},1" title="Kanan">→</button>
                         <button class="icon-btn" data-icov="${esc(it)}" title="Jadikan Cover">★</button>
+                        <button class="icon-btn" data-crop="${esc(it)}" title="Crop foto">✂</button>
                         <button class="icon-btn" data-iedit="${esc(it)}" title="Edit Caption/EXIF">✎</button>
                         <button class="icon-btn" data-irm="${ci},${ii}" title="Lepas dari chapter">✕</button>
                         <button class="icon-btn danger" data-ipdel-photo="${esc(it)}" title="Pindah ke Sampah (Backup & Restore)">🗑</button>
@@ -1219,10 +1584,7 @@
       };
     });
 
-    $$('[data-cgrid]', box).forEach((grid) => {
-      const ci = Number(grid.dataset.cgrid);
-      bindGridDrag(grid, cs.chapters[ci].items, () => { markDirty(true); render(); });
-    });
+    bindChapterDnD(box, cs);
 
     $$('[data-imv]', box).forEach((b) => {
       b.onclick = () => {
@@ -1338,6 +1700,7 @@
                   ${state.mediaSelectMode ? '' : `
                     <div class="media-actions">
                       <button class="btn btn-sm btn-ghost" data-ledit="${id}" style="flex:1">Edit</button>
+                      <button class="icon-btn" data-crop="${id}" title="Crop foto">✂</button>
                       <button class="icon-btn danger" data-ldel="${id}" title="Pindahkan ke Sampah (Backup & Restore)">✕</button>
                     </div>
                   `}

@@ -223,5 +223,50 @@
     };
   }
 
-  window.MediaTools = { uploadPhotoFile, uploadVideoFile, formatDuration };
+  /* Crop: rect is normalized (0..1) against the uncropped source served by /api/media/crop-source */
+  async function cropPhotoFile(id, rect, { hd = false } = {}) {
+    const r = await fetch(`/api/media/crop-source?id=${encodeURIComponent(id)}&t=${Date.now()}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error('Sumber foto untuk crop tidak ditemukan');
+    const bitmap = await decodeImage(await r.blob());
+    try {
+      const W = bitmap.width || bitmap.naturalWidth, H = bitmap.height || bitmap.naturalHeight;
+      const sx = Math.max(0, Math.round(rect.x * W)), sy = Math.max(0, Math.round(rect.y * H));
+      const sw = Math.max(1, Math.min(W - sx, Math.round(rect.w * W))), sh = Math.max(1, Math.min(H - sy, Math.round(rect.h * H)));
+      const canvas = document.createElement('canvas');
+      canvas.width = sw; canvas.height = sh;
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
+      const jobs = [
+        renderResizedWebP(canvas, 2200, 0.82),
+        renderResizedWebP(canvas, 1200, 0.80),
+        renderResizedWebP(canvas, 600, 0.74),
+        renderResizedWebP(canvas, 24, 0.42),
+      ];
+      if (hd) jobs.push(renderResizedWebP(canvas, 3200, 0.8));
+      const [webp2200, webp1200, webp600, q, webp3200] = await Promise.all(jobs);
+      const c = extractDominantColor(canvas);
+      const res = await fetch('/api/media/photo-crop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, w: sw, h: sh, q, c, crop: rect, webp600, webp1200, webp2200, webp3200 }),
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || 'Crop gagal disimpan');
+      return json.photo;
+    } finally {
+      if (typeof bitmap.close === 'function') bitmap.close();
+    }
+  }
+
+  async function uncropPhotoFile(id) {
+    const res = await fetch('/api/media/photo-uncrop', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }),
+    });
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || 'Reset crop gagal');
+    return json.photo;
+  }
+
+  window.MediaTools = { uploadPhotoFile, uploadVideoFile, formatDuration, cropPhotoFile, uncropPhotoFile };
 })();
