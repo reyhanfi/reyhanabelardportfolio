@@ -10,3 +10,6 @@ _video_mentah/
 
 _admin/originals/
 _admin/precrop/
+
+# generated on Vercel by _admin/online/build.js
+site/login/

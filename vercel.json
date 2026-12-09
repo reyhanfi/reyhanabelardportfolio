@@ -1,4 +1,21 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "outputDirectory": "site"
+  "buildCommand": "node _admin/online/build.js",
+  "outputDirectory": "site",
+  "rewrites": [
+    { "source": "/login", "destination": "/login/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/login/(.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Cache-Control", "value": "no-cache" }
+      ]
+    },
+    {
+      "source": "/assets/data.js",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
+    }
+  ]
 }
